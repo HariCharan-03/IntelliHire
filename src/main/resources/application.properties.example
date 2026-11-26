@@ -1,0 +1,26 @@
+# ==============================================================================
+# IntelliHire Application Properties
+# ==============================================================================
+
+# Database Connection Settings
+db.host=localhost
+db.port=3306
+db.name=intellihire_db
+db.username=root
+db.password=
+
+# JDBC Pool / Connection Settings
+db.connection.timeout=5000
+db.max.pool.size=10
+
+# Resume Storage Configuration
+resume.storage.dir=resumes
+
+# Application Appearance
+app.theme=light
+app.font.size=13
+
+# Optional AI Configuration
+ai.enabled=false
+ai.api.key=
+ai.api.endpoint=https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent
