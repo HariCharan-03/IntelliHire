@@ -224,10 +224,11 @@ public class ResumeManagementView extends BorderPane {
             btnUpload.setDisable(false);
             progressBar.setVisible(false);
             Throwable ex = task.getException();
+            String msg = ex != null && ex.getMessage() != null ? ex.getMessage() : "Please upload a valid resume.";
             UITheme.showErrorAlert(
                 getScene().getWindow(),
-                "Resume Processing Notice",
-                ex != null ? ex.getMessage() : "Failed to extract text from resume."
+                "Invalid Resume Document",
+                msg
             );
         });
 

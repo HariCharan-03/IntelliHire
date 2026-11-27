@@ -33,6 +33,16 @@ public class ResumeService {
     private final SkillDAO skillDAO;
     private final SkillExtractionService skillExtractionService;
 
+    // Standard structural resume indicators used to validate legitimate resume documents
+    private static final Set<String> RESUME_INDICATORS = Set.of(
+        "education", "experience", "skills", "projects", "qualification", "qualifications",
+        "curriculum vitae", "resume", "work experience", "employment", "certifications",
+        "certification", "academic", "university", "college", "bachelor", "master",
+        "degree", "b.tech", "b.e", "b.s", "m.s", "m.tech", "gpa", "cgpa", "contact",
+        "email", "phone", "linkedin", "github", "summary", "profile", "objective",
+        "coursework", "internship", "intern", "extracurricular", "achievements", "technologies"
+    );
+
     public ResumeService() {
         this.resumeDAO = new ResumeDAO();
         this.skillDAO = new SkillDAO();
@@ -202,9 +212,27 @@ public class ResumeService {
         Path storedPath = FileUtil.copyResumeToStorage(sourceFile);
 
         // 2. Extract text using PDFBox or native OCR
-        String extractedText = extractText(storedPath.toFile());
+        String extractedText;
+        try {
+            extractedText = extractText(storedPath.toFile());
+        } catch (ResumeProcessingException e) {
+            try { storedPath.toFile().delete(); } catch (Exception ignored) {}
+            throw e;
+        }
 
-        // 3. Save Resume metadata in MySQL
+        // 3. Extract Skills from text
+        Set<Skill> detectedSkills = skillExtractionService.extractSkills(extractedText);
+
+        // 4. Validate whether the uploaded document is a valid resume
+        if (!isValidResumeContent(extractedText, detectedSkills)) {
+            // Delete stored file so it does not persist on disk
+            try { storedPath.toFile().delete(); } catch (Exception ignored) {}
+            throw new ResumeProcessingException(
+                "Please upload a valid resume. The uploaded document does not contain recognizable resume sections (such as education, experience, or technical skills)."
+            );
+        }
+
+        // 5. Save Resume metadata in MySQL (only if validated)
         Resume resume = new Resume();
         resume.setStudentId(studentId);
         resume.setOriginalFilename(sourceFile.getName());
@@ -214,11 +242,9 @@ public class ResumeService {
 
         resumeDAO.createResume(resume);
 
-        // 4. Extract Skills
-        Set<Skill> detectedSkills = skillExtractionService.extractSkills(extractedText);
         List<Skill> skillList = new ArrayList<>(detectedSkills);
 
-        // 5. Persist extracted skills if requested
+        // 6. Persist extracted skills if requested
         if (autoSaveSkills) {
             for (Skill skill : skillList) {
                 StudentSkill ss = new StudentSkill(studentId, skill.getSkillId(), "EXTRACTED", 0.90);
@@ -227,6 +253,43 @@ public class ResumeService {
         }
 
         return skillList;
+    }
+
+    /**
+     * Validates whether extracted document text exhibits legitimate resume characteristics.
+     * Rejects arbitrary photos, receipts, landscapes, or irrelevant text files.
+     */
+    public boolean isValidResumeContent(String text, Set<Skill> detectedSkills) {
+        if (text == null || text.trim().length() < 40) {
+            return false;
+        }
+
+        String lower = text.toLowerCase();
+        int indicatorMatches = 0;
+        for (String indicator : RESUME_INDICATORS) {
+            if (lower.contains(indicator)) {
+                indicatorMatches++;
+            }
+        }
+
+        int skillCount = detectedSkills != null ? detectedSkills.size() : 0;
+
+        // If candidate has detected technical skills and at least 1 structural resume indicator
+        if (skillCount >= 1 && indicatorMatches >= 1) {
+            return true;
+        }
+
+        // If document has multiple structural resume sections (e.g. Education, Projects, Experience)
+        if (indicatorMatches >= 2 && text.trim().length() >= 80) {
+            return true;
+        }
+
+        // If strong technical skills detected (e.g. 2+ skills)
+        if (skillCount >= 2) {
+            return true;
+        }
+
+        return false;
     }
 
     public Resume getLatestResume(int studentId) {
